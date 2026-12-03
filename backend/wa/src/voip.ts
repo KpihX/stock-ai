@@ -68,11 +68,19 @@ export class VoipBridgeManager {
     if (!sock || this.attachedSock === sock) return
     this.attachedSock = sock
     try {
-      if (this.voip && this.incomingHandler) {
+      if (this.voip) {
+        if (this.incomingHandler) {
+          try {
+            this.voip.off?.('call_incoming', this.incomingHandler) ??
+              this.voip.removeListener?.('call_incoming', this.incomingHandler)
+          } catch {}
+        }
         try {
-          this.voip.off?.('call_incoming', this.incomingHandler) ??
-            this.voip.removeListener?.('call_incoming', this.incomingHandler)
-        } catch {}
+          await (this.voip.destroy?.() ?? this.voip.close?.() ?? this.voip.terminate?.())
+        } catch (err) {
+          console.warn('[voip] failed to close previous VoipClient', err)
+        }
+        this.voip = null
       }
 
       if (typeof sock.getVoipClient === 'function') {
@@ -102,6 +110,9 @@ export class VoipBridgeManager {
         void this.handleIncomingWhatsAppCall(session)
       }
       this.voip.on('call_incoming', this.incomingHandler)
+      this.voip.on?.('error', (err: unknown) => {
+        console.error('[voip] VoipClient error', err)
+      })
     } catch (err) {
       console.error('[voip] failed to initialize VoipClient', err)
     }
@@ -173,12 +184,14 @@ export class VoipBridgeManager {
         mode: entry.mode,
       }
     } catch (err) {
+      const errMsg = err instanceof Error ? err.message : String(err)
       void this.postCallWebhook({
         event: 'call.error',
         call_id: callId,
         from: entry?.from || '',
-        error: err instanceof Error ? err.message : String(err),
+        error: errMsg,
       })
+      await this.cleanupCall(callId, 'failed', errMsg)
       throw err
     }
   }
