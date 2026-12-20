@@ -2,7 +2,7 @@ name: stock-ai
 
 services:
   api:
-    image: ${CI_REGISTRY_IMAGE:-registry.gitlab.com/stockline/stock-ai}/api:latest
+    image: ${CI_REGISTRY_IMAGE:-registry.gitlab.com/kpihx-labs/stock-ai}/api:latest
     build:
       context: ./backend
     container_name: stock-api
