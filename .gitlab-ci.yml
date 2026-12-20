@@ -1,50 +1,36 @@
-stages:
-  - deploy
+include:
+  - project: 'kpihx-labs/fluid'
+    file: '/assets/ci-templates/docker-compose.yml'
 
 variables:
-  DOCKER_DRIVER: overlay2
-  GIT_CLEAN_FLAGS: -ffdx -e .env
+  FLUID_CARRIERS: "kpihx-pve-debian,kpihx-ubuntu"
+  FLUID_STACK: "stock-ai"
+  FLUID_PLACEMENT: "single-writer"
+  FLUID_HEALTH_CONTAINER: "stock-api"
+  FLUID_DESCRIPTION: "Stockline AI API (stock-api.kpihx-labs.com, shared Fluid Postgres TLS)"
+  COMPOSE_PROJECT: "fluid-stock-ai"
+  COMPOSE_FILE: "docker-compose.yml"
 
-deploy_homelab:
-  stage: deploy
-  tags:
-    - homelab
-  only:
-    - main
-  script:
-    - echo "Deploying stock-ai backend to homelab..."
-    - echo "DEBUG=false" > .env
-    - echo "JWT_SECRET=${JWT_SECRET:-$(openssl rand -base64 48)}" >> .env
-    - echo "NVIDIA_API_KEY=$NVIDIA_API_KEY" >> .env
-    - echo "DB_NAME=stockline" >> .env
-    - echo "DB_USER=stockline" >> .env
-    - echo "POSTGRES_PASSWORD=$POSTGRES_PASSWORD" >> .env
-    - echo "STOCKLINE_ADMIN_USER=admin" >> .env
-    - echo "STOCKLINE_ADMIN_PASSWORD=$STOCKLINE_ADMIN_PASSWORD" >> .env
-    - echo "STOCKLINE_FRONTEND_URL=https://stock-ai.kpihx-labs.com" >> .env
-    - docker builder prune -af --filter "until=1h" || true
-    - docker image prune -f || true
-    - docker compose -p stock-ai config -q
-    - docker compose -p stockline-ai down --remove-orphans || true
-    - docker rm -f stockline-api stockline-postgres stock-api || true
-    - docker compose -p stock-ai up -d --build --remove-orphans
+deploy:
+  before_script:
     - |
-      for attempt in $(seq 1 90); do
-        status="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}starting{{end}}' stock-api 2>/dev/null || true)"
-        if [ "$status" = "healthy" ]; then
-          break
-        fi
-        if [ "$status" = "unhealthy" ]; then
-          echo "attempt $attempt: stock-api healthcheck unhealthy during startup grace, continuing"
-        fi
-        sleep 2
-      done
-    - |
-      if ! docker inspect --format '{{.State.Health.Status}}' stock-api | grep -qx healthy; then
-        docker ps -a --filter name=stock
-        docker logs --tail 120 stock-api
-        exit 1
+      set -euo pipefail
+      APP_DIR="${FLUID_APPS_ROOT:-$HOME/.config/fluid/apps}/${FLUID_STACK}"
+      PREV_PG_PASS=""
+      PREV_JWT=""
+      if [ -f "${APP_DIR}/.env" ]; then
+        PREV_PG_PASS="$(grep -E '^POSTGRES_PASSWORD=' "${APP_DIR}/.env" | head -n1 | cut -d= -f2- || true)"
+        PREV_JWT="$(grep -E '^JWT_SECRET=' "${APP_DIR}/.env" | head -n1 | cut -d= -f2- || true)"
       fi
-    - docker exec stock-api curl -fsS http://127.0.0.1:8000/health
-    - docker logs --tail 25 stock-api
-    - docker image prune -f || true
+      PG_PASS="${POSTGRES_PASSWORD:-${PREV_PG_PASS:-$(openssl rand -hex 24)}}"
+      JWT="${JWT_SECRET:-${PREV_JWT:-$(openssl rand -base64 48)}}"
+      cat > .env <<EOF
+      POSTGRES_USER=stockline
+      POSTGRES_DB=stockline
+      POSTGRES_PASSWORD=${PG_PASS}
+      JWT_SECRET=${JWT}
+      NVIDIA_API_KEY=${NVIDIA_API_KEY:-}
+      STOCKLINE_ADMIN_USER=admin
+      STOCKLINE_ADMIN_PASSWORD=${STOCKLINE_ADMIN_PASSWORD:-}
+      EOF
+      chmod 600 .env
