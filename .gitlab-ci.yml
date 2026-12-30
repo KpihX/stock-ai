@@ -3,9 +3,11 @@ include:
     file: '/assets/ci-templates/docker-compose.yml'
 
 variables:
+  CI_RUNNER_TAG: "kpihx-pve-debian"
   FLUID_CARRIERS: "kpihx-pve-debian,kpihx-ubuntu"
   FLUID_STACK: "stock-ai"
   FLUID_PLACEMENT: "single-writer"
+  FLUID_REPLICATION_MODE: "snapshot"
   FLUID_HEALTH_CONTAINER: "stock-api"
   FLUID_DESCRIPTION: "Stockline AI API (stock-api.kpihx-labs.com, shared Fluid Postgres TLS)"
   COMPOSE_PROJECT: "fluid-stock-ai"
