@@ -47,7 +47,30 @@ interface GraphNodeDef {
   example: Record<string, unknown>;
 }
 
-const THEME_KEY = "stockline_theme";
+const THEME_KEY = "pi-ui-theme";
+
+function readSavedTheme(): "light" | "dark" | null {
+  try {
+    const saved = localStorage.getItem(THEME_KEY);
+    return saved === "light" || saved === "dark" ? saved : null;
+  } catch {
+    return null;
+  }
+}
+function osTheme(): "light" | "dark" {
+  return window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+}
+
+const SUN_SVG = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <circle cx="12" cy="12" r="4" /><path d="M12 2v2m0 16v2M4.93 4.93l1.41 1.41m11.32 11.32 1.41 1.41M2 12h2m16 0h2M4.93 19.07l1.41-1.41m11.32-11.32 1.41-1.41" />
+  </svg>
+);
+const MOON_SVG = (
+  <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    <path d="M20.5 14.2A8.5 8.5 0 0 1 9.8 3.5a8.5 8.5 0 1 0 10.7 10.7Z" />
+  </svg>
+);
 const POS_KEY = "stockline_n8n_positions_v2";
 
 const GRAPH_NODES: GraphNodeDef[] = [
@@ -446,13 +469,7 @@ export default function App() {
 }
 
 function Workspace({ onLogout }: { onLogout: () => void }) {
-  const [theme, setThemeState] = useState<"light" | "dark">(() => {
-    const saved = localStorage.getItem(THEME_KEY);
-    if (saved === "light" || saved === "dark") return saved;
-    return window.matchMedia?.("(prefers-color-scheme: dark)").matches
-      ? "dark"
-      : "light";
-  });
+  const [theme, setThemeState] = useState<"light" | "dark">(() => readSavedTheme() || osTheme());
   const [page, setPage] = useState<PageId>("dashboard");
   const [mobileMenu, setMobileMenu] = useState(false);
   const [username, setUsername] = useState("admin");
@@ -586,8 +603,34 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
   useEffect(() => {
     document.documentElement.dataset.theme = theme;
     document.documentElement.style.colorScheme = theme;
-    localStorage.setItem(THEME_KEY, theme);
   }, [theme]);
+
+  useEffect(() => {
+    const mq = window.matchMedia?.("(prefers-color-scheme: dark)");
+    if (!mq) return;
+    const onOsChange = () => { if (!readSavedTheme()) setThemeState(osTheme()); };
+    if (mq.addEventListener) mq.addEventListener("change", onOsChange);
+    else mq.addListener(onOsChange);
+    return () => {
+      if (mq.removeEventListener) mq.removeEventListener("change", onOsChange);
+      else mq.removeListener(onOsChange);
+    };
+  }, []);
+
+  const toggleTheme = () => {
+    setThemeState((t) => {
+      const next = t === "dark" ? "light" : "dark";
+      try { localStorage.setItem(THEME_KEY, next); } catch { /* storage blocked */ }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    if (!mobileMenu) return;
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setMobileMenu(false); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileMenu]);
 
   const refreshWa = useCallback(
     async (currentRole = role) => {
@@ -1854,12 +1897,12 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
             )}
             <button
               type="button"
-              className="btn ghost small desktop-only"
-              onClick={() =>
-                setThemeState((t) => (t === "dark" ? "light" : "dark"))
-              }
+              className="theme-icon-btn desktop-only"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
             >
-              {theme === "dark" ? "Light mode" : "Dark mode"}
+              {theme === "dark" ? SUN_SVG : MOON_SVG}
             </button>
             <span className="user-chip">
               {username.toLowerCase() === role.toLowerCase()
@@ -1875,65 +1918,84 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
             </button>
             <button
               type="button"
-              className="btn ghost small menu-toggle"
+              className="theme-icon-btn menu-toggle"
+              onClick={toggleTheme}
+              aria-label={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+              title={theme === "dark" ? "Switch to light theme" : "Switch to dark theme"}
+            >
+              {theme === "dark" ? SUN_SVG : MOON_SVG}
+            </button>
+            <button
+              type="button"
+              className="theme-icon-btn menu-toggle"
               aria-expanded={mobileMenu}
+              aria-label={mobileMenu ? "Close navigation" : "Open navigation"}
               onClick={() => setMobileMenu((m) => !m)}
             >
-              {mobileMenu ? "Close" : "Menu"}
+              {mobileMenu ? (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+              ) : (
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+              )}
             </button>
           </div>
         </div>
 
-        {mobileMenu && (
-          <nav className="mobile-nav" aria-label="Mobile navigation">
-            {(
-              [
-                ["dashboard", "Dashboard"],
-                ["commands", "Commands"],
-                ["products", "Products"],
-                ["clients", "Clients"],
-                ["pipeline", "Pipeline"],
-                ["call", "Live call"],
-                ...(role === "admin"
-                  ? ([["settings", "Settings"]] as Array<[PageId, string]>)
-                  : []),
-              ] as Array<[PageId, string]>
-            ).map(([id, label]) => (
-              <button
-                key={id}
-                type="button"
-                className={`nav-item${page === id ? " active" : ""}`}
-                onClick={() => {
-                  setPage(id);
-                  setMobileMenu(false);
-                }}
-              >
-                {label}
-              </button>
-            ))}
-            <div className="mobile-nav-actions">
-              <button
-                type="button"
-                className="btn ghost small"
-                onClick={() =>
-                  setThemeState((t) => (t === "dark" ? "light" : "dark"))
-                }
-              >
-                {theme === "dark" ? "Light mode" : "Dark mode"}
-              </button>
-              <button
-                type="button"
-                className="btn ghost small reject"
-                onClick={() => {
-                  setMobileMenu(false);
-                  onLogout();
-                }}
-              >
-                Sign out
-              </button>
-            </div>
-          </nav>
-        )}
+        <div
+          className="mobile-nav-backdrop"
+          data-open={String(mobileMenu)}
+          onClick={() => setMobileMenu(false)}
+        />
+        <nav className="mobile-nav" data-open={String(mobileMenu)} aria-label="Mobile navigation">
+          <div className="mobile-nav-head">
+            <span>Stock AI</span>
+            <button
+              type="button"
+              className="theme-icon-btn"
+              aria-label="Close navigation"
+              onClick={() => setMobileMenu(false)}
+            >
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} strokeLinecap="round" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18" /></svg>
+            </button>
+          </div>
+          {(
+            [
+              ["dashboard", "Dashboard"],
+              ["commands", "Commands"],
+              ["products", "Products"],
+              ["clients", "Clients"],
+              ["pipeline", "Pipeline"],
+              ["call", "Live call"],
+              ...(role === "admin"
+                ? ([["settings", "Settings"]] as Array<[PageId, string]>)
+                : []),
+            ] as Array<[PageId, string]>
+          ).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              className={`nav-item${page === id ? " active" : ""}`}
+              onClick={() => {
+                setPage(id);
+                setMobileMenu(false);
+              }}
+            >
+              {label}
+            </button>
+          ))}
+          <div className="mobile-nav-actions">
+            <button
+              type="button"
+              className="btn ghost small reject"
+              onClick={() => {
+                setMobileMenu(false);
+                onLogout();
+              }}
+            >
+              Sign out
+            </button>
+          </div>
+        </nav>
       </header>
 
       <main className="main">
