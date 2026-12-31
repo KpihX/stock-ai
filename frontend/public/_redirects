@@ -1,5 +1,2 @@
 # Cloudflare Pages SPA fallback — serve index.html for /demo and all client-side routes
-/demo  /index.html  200
-/demo/ /index.html  200
-/login /index.html  200
-/*     /index.html  200
+/*    /index.html  200
