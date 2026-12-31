@@ -33,6 +33,12 @@ npm run preview
 | --- | --- | --- | --- |
 | `VITE_API_BASE_URL` | `http://localhost:8000` | `https://stock-api.kpihx-labs.com` | Base URL of the FastAPI backend (`http`/`ws` locally, `https`/`wss` in prod) |
 
+## Public read-only demo (`/demo`)
+
+`https://stock-ai.kpihx-labs.com/demo` renders the authentic order intake & HITL approval dashboard using a static snapshot of realistic French WhatsApp text, voice and photo orders (`src/demoData.ts`). No backend, token or login is required to view it. The "Demo Mode (Read-only)" banner links to `/login`, and any mutating action click (Approve, Reject, Edit, Save, Delete, Create order, call controls or form submit) is intercepted in the capture phase and redirects to `/login`.
+
+`public/_redirects` provides the SPA fallback for Cloudflare Pages, alongside `vercel.json` for Vercel.
+
 ## Deploy to Vercel
 
 Production URL: `https://stock-ai.kpihx-labs.com`

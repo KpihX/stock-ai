@@ -28,6 +28,7 @@ interface CallPanelProps {
     text: string,
     speaker: "client" | "manager",
   ) => Promise<void>;
+  demo?: boolean;
 }
 
 function formatCallTime(value?: string | null): string {
@@ -66,6 +67,7 @@ export default function CallPanel({
   onCommitOrder,
   onSimulateCall,
   onInjectText,
+  demo = false,
 }: CallPanelProps) {
   const [callId, setCallId] = useState<string | null>(null);
   const [connected, setConnected] = useState(false);
@@ -102,6 +104,7 @@ export default function CallPanel({
     }
     const cached = recentCalls.find((c) => c.call_id === effectiveSelectedId) || null;
     if (cached) setHistoryDetail(cached);
+    if (demo) return;
     let cancelled = false;
     setHistoryLoading(true);
     void api
@@ -116,7 +119,7 @@ export default function CallPanel({
     return () => {
       cancelled = true;
     };
-  }, [effectiveSelectedId, recentCalls]);
+  }, [demo, effectiveSelectedId, recentCalls]);
 
   const socketRef = useRef<WebSocket | null>(null);
   const streamRef = useRef<MediaStream | null>(null);

@@ -23,6 +23,17 @@ import type {
 import Login from "./components/Login";
 import CallPanel from "./components/CallPanel";
 import BrandLogo from "./components/BrandLogo";
+import {
+  DEMO_CLIENTS,
+  DEMO_COMMANDS,
+  DEMO_MANAGERS,
+  DEMO_PIPELINE_LOGS,
+  DEMO_PRODUCTS,
+  DEMO_RECENT_CALLS,
+  DEMO_WA_STATUS,
+  getDemoClientDetail,
+  getDemoCommandDetail,
+} from "./demoData";
 
 type PageId =
   | "dashboard"
@@ -451,8 +462,97 @@ function loadPositions(): Record<string, { x: number; y: number }> {
   }
 }
 
+const DEMO_MUTATING_RE =
+  /\b(approve|reject|edit|delete|remove|save|create|new order|generate|disconnect|answer|hang ?up|mute|unmute|extract order|inject|simulate|start fallback|end fallback|send|submit|commit|disable|enable|pair|qr)\b/i;
+
+function normalizedPath(): string {
+  return window.location.pathname.replace(/\/+$/, "") || "/";
+}
+
+function goToLogin() {
+  window.location.assign("/login");
+}
+
+function DemoBanner() {
+  return (
+    <div className="demo-banner" role="note">
+      <span className="demo-banner-badge">Demo Mode (Read-only)</span>
+      <span className="demo-banner-text">
+        Sample WhatsApp text, voice &amp; photo orders · approvals and edits are disabled.
+      </span>
+      <a className="demo-banner-link" href="/login">
+        Sign in <span aria-hidden="true">→</span>
+      </a>
+    </div>
+  );
+}
+
+function DemoWorkspace() {
+  const redirectingRef = useRef(false);
+
+  useEffect(() => {
+    const intercept = (event: Event) => {
+      if (redirectingRef.current) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        return;
+      }
+      const target = event.target as HTMLElement | null;
+      if (!target) return;
+      const node = target.closest<HTMLElement>(
+        "button, input[type='submit'], form, [role='button']",
+      );
+      if (!node) return;
+      const label = [
+        node.getAttribute("aria-label"),
+        node.getAttribute("title"),
+        node.textContent,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const isForm = node.tagName === "FORM";
+      if (isForm || DEMO_MUTATING_RE.test(label) || node.hasAttribute("data-demo-mutating")) {
+        event.preventDefault();
+        event.stopPropagation();
+        event.stopImmediatePropagation();
+        redirectingRef.current = true;
+        goToLogin();
+      }
+    };
+    document.addEventListener("click", intercept, true);
+    document.addEventListener("submit", intercept, true);
+    return () => {
+      document.removeEventListener("click", intercept, true);
+      document.removeEventListener("submit", intercept, true);
+    };
+  }, []);
+
+  return (
+    <>
+      <DemoBanner />
+      <Workspace demo onLogout={goToLogin} />
+    </>
+  );
+}
+
 export default function App() {
   const [token, setToken] = useState<string | null>(() => getToken());
+  const [path] = useState<string>(normalizedPath);
+
+  if (path === "/demo") {
+    return <DemoWorkspace />;
+  }
+
+  if (path === "/login") {
+    return (
+      <Login
+        onLogin={(nextToken) => {
+          setToken(nextToken);
+          window.history.replaceState(null, "", "/");
+        }}
+      />
+    );
+  }
 
   if (!token) {
     return <Login onLogin={setToken} />;
@@ -468,23 +568,27 @@ export default function App() {
   );
 }
 
-function Workspace({ onLogout }: { onLogout: () => void }) {
+function Workspace({
+  onLogout,
+  demo = false,
+}: {
+  onLogout: () => void;
+  demo?: boolean;
+}) {
   const [theme, setThemeState] = useState<"light" | "dark">(() => readSavedTheme() || osTheme());
   const [page, setPage] = useState<PageId>("dashboard");
   const [mobileMenu, setMobileMenu] = useState(false);
-  const [username, setUsername] = useState("admin");
+  const [username, setUsername] = useState(demo ? "demo viewer" : "admin");
   const [role, setRole] = useState<"admin" | "manager">("admin");
 
-  const [commands, setCommands] = useState<Command[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
-  const [clients, setClients] = useState<ClientAccount[]>([]);
-  const [managers, setManagers] = useState<ManagerAccount[]>([]);
-  const [logs, setLogs] = useState<PipelineLogItem[]>([]);
-  const [wa, setWa] = useState<WaStatus>({
-    status: "checking",
-    phone: "",
-    qr_ready: false,
-  });
+  const [commands, setCommands] = useState<Command[]>(() => (demo ? DEMO_COMMANDS : []));
+  const [products, setProducts] = useState<Product[]>(() => (demo ? DEMO_PRODUCTS : []));
+  const [clients, setClients] = useState<ClientAccount[]>(() => (demo ? DEMO_CLIENTS : []));
+  const [managers, setManagers] = useState<ManagerAccount[]>(() => (demo ? DEMO_MANAGERS : []));
+  const [logs, setLogs] = useState<PipelineLogItem[]>(() => (demo ? DEMO_PIPELINE_LOGS : []));
+  const [wa, setWa] = useState<WaStatus>(() =>
+    demo ? DEMO_WA_STATUS : { status: "checking", phone: "", qr_ready: false },
+  );
   const [qrDataUrl, setQrDataUrl] = useState("");
 
   const [commandSearch, setCommandSearch] = useState("");
@@ -537,7 +641,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
   const [pan, setPan] = useState({ x: 14, y: 10 });
   const [panning, setPanning] = useState(false);
   const [sseState, setSseState] = useState<"open" | "connecting" | "closed">(
-    "connecting",
+    demo ? "open" : "connecting",
   );
   const [toastMsg, setToastMsg] = useState<{ text: string; bad: boolean } | null>(
     null,
@@ -554,8 +658,12 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
   const knownSigRef = useRef<string>("");
 
   const [activeCall, setActiveCall] = useState<IncomingCallState | null>(null);
-  const [recentCalls, setRecentCalls] = useState<IncomingCallState[]>([]);
-  const [selectedCallId, setSelectedCallId] = useState<string | null>(null);
+  const [recentCalls, setRecentCalls] = useState<IncomingCallState[]>(() =>
+    demo ? DEMO_RECENT_CALLS : [],
+  );
+  const [selectedCallId, setSelectedCallId] = useState<string | null>(
+    demo ? DEMO_RECENT_CALLS[0]?.call_id ?? null : null,
+  );
   const [webrtcState, setWebrtcState] = useState<string>("idle");
   const [callBusy, setCallBusy] = useState(false);
   const [waActionBusy, setWaActionBusy] = useState(false);
@@ -634,7 +742,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   const refreshWa = useCallback(
     async (currentRole = role) => {
-      if (currentRole !== "admin") return;
+      if (demo || currentRole !== "admin") return;
       try {
         const status = await api.waStatus();
         setWa(status);
@@ -648,10 +756,11 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         setWa({ status: "unavailable", phone: "", qr_ready: false });
       }
     },
-    [role],
+    [demo, role],
   );
 
   const loadAll = useCallback(async () => {
+    if (demo) return;
     try {
       const me = await api.me();
       const userRole = me.role === "admin" ? "admin" : "manager";
@@ -690,13 +799,15 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
     } catch (err) {
       showToast(err instanceof Error ? err.message : "Failed to load data", true);
     }
-  }, [refreshWa, showToast]);
+  }, [demo, refreshWa, showToast]);
 
   useEffect(() => {
+    if (demo) return;
     void loadAll();
-  }, [loadAll]);
+  }, [demo, loadAll]);
 
   useEffect(() => {
+    if (demo) return;
     const source = new EventSource(streamUrl());
     source.onopen = () => setSseState("open");
     source.onerror = () => {
@@ -917,9 +1028,10 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
       }
     };
     return () => source.close();
-  }, [refreshWa, role, showToast]);
+  }, [demo, refreshWa, role, showToast]);
 
   useEffect(() => {
+    if (demo) return;
     const t = setInterval(async () => {
       try {
         const [cmds, pipe, clis, prods, callState] = await Promise.all([
@@ -1003,13 +1115,13 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
       }
     }, 3000);
     return () => clearInterval(t);
-  }, [role]);
+  }, [demo, role]);
 
   useEffect(() => {
-    if (role !== "admin") return;
+    if (demo || role !== "admin") return;
     const t = setInterval(() => void refreshWa("admin"), 6000);
     return () => clearInterval(t);
-  }, [role, refreshWa]);
+  }, [demo, role, refreshWa]);
 
   const closeWebRtcPeer = useCallback(() => {
     if (pcRef.current) {
@@ -1036,6 +1148,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   const answerCall = useCallback(
     async (callId: string) => {
+      if (demo) { goToLogin(); return; }
       setCallBusy(true);
       try {
         closeWebRtcPeer();
@@ -1137,11 +1250,12 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         setCallBusy(false);
       }
     },
-    [closeWebRtcPeer, showToast],
+    [closeWebRtcPeer, demo, showToast],
   );
 
   const rejectCall = useCallback(
     async (callId: string) => {
+      if (demo) { goToLogin(); return; }
       setCallBusy(true);
       try {
         await api.rejectCall(callId);
@@ -1157,11 +1271,12 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         setCallBusy(false);
       }
     },
-    [closeWebRtcPeer, showToast],
+    [closeWebRtcPeer, demo, showToast],
   );
 
   const hangupCall = useCallback(
     async (callId: string) => {
+      if (demo) { goToLogin(); return; }
       setCallBusy(true);
       try {
         await api.hangupCall(callId);
@@ -1177,11 +1292,12 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         setCallBusy(false);
       }
     },
-    [closeWebRtcPeer, showToast],
+    [closeWebRtcPeer, demo, showToast],
   );
 
   const toggleCallMute = useCallback(
     async (callId: string, muted: boolean) => {
+      if (demo) { goToLogin(); return; }
       localStreamRef.current?.getAudioTracks().forEach((t) => {
         t.enabled = !muted;
       });
@@ -1199,6 +1315,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   const commitCallOrder = useCallback(
     async (callId: string) => {
+      if (demo) { goToLogin(); return; }
       try {
         await api.commitCall(callId);
         setActiveCall((curr) =>
@@ -1212,11 +1329,12 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         );
       }
     },
-    [showToast],
+    [demo, showToast],
   );
 
   const simulateIncomingCall = useCallback(
     async (phone: string, text: string) => {
+      if (demo) { goToLogin(); return; }
       try {
         const res = await api.simulateCall(phone, text);
         showToast(`Simulated WhatsApp call ${res.call_id} ringing`);
@@ -1227,7 +1345,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         );
       }
     },
-    [showToast],
+    [demo, showToast],
   );
 
   const injectCallText = useCallback(
@@ -1236,6 +1354,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
       text: string,
       speaker: "client" | "manager" = "client",
     ) => {
+      if (demo) { goToLogin(); return; }
       try {
         await api.injectCallText(callId, text, speaker);
         showToast(`Injected ${speaker} speech into active WebRTC call`);
@@ -1246,12 +1365,17 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         );
       }
     },
-    [showToast],
+    [demo, showToast],
   );
 
   const openCommandDetail = useCallback(
     async (commandId: string) => {
       if (!commandId) return;
+      if (demo) {
+        const detail = getDemoCommandDetail(commandId);
+        if (detail) setSelectedCommandDetail(detail);
+        return;
+      }
       setCommandDetailLoading(true);
       try {
         const detail = await api.getCommand(commandId);
@@ -1265,7 +1389,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         setCommandDetailLoading(false);
       }
     },
-    [showToast],
+    [demo, showToast],
   );
 
   const openCallInDesk = useCallback((callId: string) => {
@@ -1276,6 +1400,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   useEffect(() => {
     if (
+      demo ||
       role !== "admin" ||
       page !== "settings" ||
       (wa.status !== "connecting" && wa.status !== "qr_pending")
@@ -1286,11 +1411,15 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
       void refreshWa("admin");
     }, 1500);
     return () => clearInterval(timer);
-  }, [page, refreshWa, role, wa.status]);
+  }, [demo, page, refreshWa, role, wa.status]);
 
   const openClientProfile = useCallback(
     async (clientId: string) => {
       setSelectedClientId(clientId);
+      if (demo) {
+        setClientDetail(getDemoClientDetail(clientId));
+        return;
+      }
       try {
         const detail = await api.getClientDetail(clientId);
         setClientDetail(detail);
@@ -1301,10 +1430,11 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
         );
       }
     },
-    [showToast],
+    [demo, showToast],
   );
 
   async function handleDecision(cmd: Command, approve: boolean) {
+    if (demo) { goToLogin(); return; }
     const id = cmd.command_id || cmd.id || "";
     if (!id) return;
     setBusyId(id);
@@ -1334,6 +1464,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   async function submitProduct(e: FormEvent) {
     e.preventDefault();
+    if (demo) { goToLogin(); return; }
     try {
       await api.saveProduct({
         product_id: prodForm.product_id.trim(),
@@ -1352,6 +1483,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   async function submitClient(e: FormEvent) {
     e.preventDefault();
+    if (demo) { goToLogin(); return; }
     try {
       const cid = cliForm.client_id.trim();
       await api.saveClient({
@@ -1371,6 +1503,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   async function submitNewCommand(e: FormEvent) {
     e.preventDefault();
+    if (demo) { goToLogin(); return; }
     const clientId = newCmdForm.client_id || clients[0]?.client_id || "";
     const productId = newCmdForm.product_id || products[0]?.product_id || "";
     if (!clientId || !productId) {
@@ -1394,6 +1527,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
   }
 
   async function saveCommandEdit(commandId: string) {
+    if (demo) { goToLogin(); return; }
     setBusyId(commandId);
     try {
       await api.updateCommand(commandId, {
@@ -1412,6 +1546,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
   }
 
   async function deleteCommand(commandId: string) {
+    if (demo) { goToLogin(); return; }
     setBusyId(commandId);
     try {
       await api.deleteCommand(commandId);
@@ -1427,6 +1562,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
 
   async function submitManager(e: FormEvent) {
     e.preventDefault();
+    if (demo) { goToLogin(); return; }
     try {
       if (editingManager) {
         await api.updateManager(
@@ -1539,7 +1675,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
       const ny = Math.max(8, Math.round(d.origY + dy / zoom));
       setNodePositions((prev) => {
         const next = { ...prev, [d.nodeId!]: { x: nx, y: ny } };
-        localStorage.setItem(POS_KEY, JSON.stringify(next));
+        if (!demo) localStorage.setItem(POS_KEY, JSON.stringify(next));
         return next;
       });
     } else if (d.mode === "pan") {
@@ -1905,17 +2041,25 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
               {theme === "dark" ? SUN_SVG : MOON_SVG}
             </button>
             <span className="user-chip">
-              {username.toLowerCase() === role.toLowerCase()
-                ? username
-                : `${username} · ${role}`}
+              {demo
+                ? "demo viewer · read-only"
+                : username.toLowerCase() === role.toLowerCase()
+                  ? username
+                  : `${username} · ${role}`}
             </span>
-            <button
-              type="button"
-              className="btn ghost small desktop-only"
-              onClick={onLogout}
-            >
-              Sign out
-            </button>
+            {demo ? (
+              <a className="btn ghost small desktop-only" href="/login">
+                Sign in
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn ghost small desktop-only"
+                onClick={onLogout}
+              >
+                Sign out
+              </button>
+            )}
             <button
               type="button"
               className="theme-icon-btn menu-toggle"
@@ -1985,16 +2129,22 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
             </button>
           ))}
           <div className="mobile-nav-actions">
-            <button
-              type="button"
-              className="btn ghost small reject"
-              onClick={() => {
-                setMobileMenu(false);
-                onLogout();
-              }}
-            >
-              Sign out
-            </button>
+            {demo ? (
+              <a className="btn ghost small" href="/login">
+                Sign in
+              </a>
+            ) : (
+              <button
+                type="button"
+                className="btn ghost small reject"
+                onClick={() => {
+                  setMobileMenu(false);
+                  onLogout();
+                }}
+              >
+                Sign out
+              </button>
+            )}
           </div>
         </nav>
 
@@ -2140,7 +2290,11 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
               <button
                 className="btn ghost"
                 type="button"
-                onClick={() => void loadAll()}
+                onClick={() =>
+                  demo
+                    ? showToast("Demo snapshot is static — sign in for live orders")
+                    : void loadAll()
+                }
               >
                 Refresh
               </button>
@@ -2705,13 +2859,15 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
             <div className="n8n-toolbar">
               <div className="n8n-toolbar-left">
                 <span
-                  className={`pill ${sseState === "open" ? "ok" : "warn"}`}
+                  className={`pill ${sseState === "open" || demo ? "ok" : "warn"}`}
                 >
                   <span className="dot" />
                   <span>
-                    {sseState === "open"
-                      ? "Live stream connected"
-                      : "Reconnecting stream..."}
+                    {demo
+                      ? "Demo snapshot · read-only"
+                      : sseState === "open"
+                        ? "Live stream connected"
+                        : "Reconnecting stream..."}
                   </span>
                 </span>
                 <span className="n8n-hint muted">
@@ -2743,7 +2899,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
                   className="btn ghost small"
                   type="button"
                   onClick={() => {
-                    localStorage.removeItem(POS_KEY);
+                    if (!demo) localStorage.removeItem(POS_KEY);
                     setNodePositions({});
                     setZoom(0.86);
                     setPan({ x: 14, y: 10 });
@@ -2756,6 +2912,10 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
                   className="btn ghost small"
                   type="button"
                   onClick={async () => {
+                    if (demo) {
+                      showToast("Demo snapshot is static — sign in for live pipeline logs");
+                      return;
+                    }
                     setLogs(await api.getPipelineLogs(120));
                     showToast("Pipeline logs refreshed");
                   }}
@@ -2985,6 +3145,7 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
               onCommitOrder={(cid) => void commitCallOrder(cid)}
               onSimulateCall={simulateIncomingCall}
               onInjectText={injectCallText}
+              demo={demo}
             />
           </section>
         )}
