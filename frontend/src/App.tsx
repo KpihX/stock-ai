@@ -462,9 +462,6 @@ function loadPositions(): Record<string, { x: number; y: number }> {
   }
 }
 
-const DEMO_MUTATING_RE =
-  /\b(approve|reject|edit|delete|remove|save|create|new order|generate|disconnect|answer|hang ?up|mute|unmute|extract order|inject|simulate|start fallback|end fallback|send|submit|commit|disable|enable|pair|qr)\b/i;
-
 function normalizedPath(): string {
   return window.location.pathname.replace(/\/+$/, "") || "/";
 }
@@ -478,7 +475,7 @@ function DemoBanner() {
     <div className="demo-banner" role="note">
       <span className="demo-banner-badge">Demo Mode (Read-only)</span>
       <span className="demo-banner-text">
-        Sample WhatsApp text, voice &amp; photo orders · approvals and edits are disabled.
+        Static preview of sample WhatsApp text, voice &amp; photo orders · sign in to interact.
       </span>
       <a className="demo-banner-link" href="/login">
         Sign in <span aria-hidden="true">→</span>
@@ -491,39 +488,31 @@ function DemoWorkspace() {
   const redirectingRef = useRef(false);
 
   useEffect(() => {
+    // Pure static preview: any click / change / input / submit anywhere on
+    // /demo (except the theme toggle) immediately leaves for /login.
     const intercept = (event: Event) => {
       if (redirectingRef.current) {
         event.preventDefault();
         event.stopImmediatePropagation();
         return;
       }
-      const target = event.target as HTMLElement | null;
-      if (!target) return;
-      const node = target.closest<HTMLElement>(
-        "button, input[type='submit'], form, [role='button']",
-      );
-      if (!node) return;
-      const label = [
-        node.getAttribute("aria-label"),
-        node.getAttribute("title"),
-        node.textContent,
-      ]
-        .filter(Boolean)
-        .join(" ");
-      const isForm = node.tagName === "FORM";
-      if (isForm || DEMO_MUTATING_RE.test(label) || node.hasAttribute("data-demo-mutating")) {
-        event.preventDefault();
-        event.stopPropagation();
-        event.stopImmediatePropagation();
-        redirectingRef.current = true;
-        goToLogin();
+      if (
+        event.type === "click" &&
+        event.target instanceof Element &&
+        event.target.closest(".theme-icon-btn")
+      ) {
+        return;
       }
+      event.preventDefault();
+      event.stopPropagation();
+      event.stopImmediatePropagation();
+      redirectingRef.current = true;
+      goToLogin();
     };
-    document.addEventListener("click", intercept, true);
-    document.addEventListener("submit", intercept, true);
+    const events = ["click", "change", "input", "submit"] as const;
+    for (const type of events) document.addEventListener(type, intercept, true);
     return () => {
-      document.removeEventListener("click", intercept, true);
-      document.removeEventListener("submit", intercept, true);
+      for (const type of events) document.removeEventListener(type, intercept, true);
     };
   }, []);
 

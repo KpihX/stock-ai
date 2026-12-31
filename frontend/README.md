@@ -35,7 +35,7 @@ npm run preview
 
 ## Public read-only demo (`/demo`)
 
-`https://stock-ai.kpihx-labs.com/demo` renders the authentic order intake & HITL approval dashboard using a static snapshot of realistic French WhatsApp text, voice and photo orders (`src/demoData.ts`). No backend, token or login is required to view it. The "Demo Mode (Read-only)" banner links to `/login`, and any mutating action click (Approve, Reject, Edit, Save, Delete, Create order, call controls or form submit) is intercepted in the capture phase and redirects to `/login`.
+`https://stock-ai.kpihx-labs.com/demo` renders the authentic order intake & HITL approval dashboard using a static snapshot of realistic French WhatsApp text, voice and photo orders (`src/demoData.ts`). No backend, token or login is required to view it. The "Demo Mode (Read-only)" banner links to `/login`, and a capture-phase document interceptor redirects any click, change, input or submit (except the theme toggle) straight to `/login` — zero modals, actions or interactive state on `/demo`.
 
 `public/_redirects` provides the SPA fallback for Cloudflare Pages, alongside `vercel.json` for Vercel.
 
