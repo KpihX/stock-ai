@@ -1940,9 +1940,10 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
             </button>
           </div>
         </div>
+      </header>
 
-        <div
-          className="mobile-nav-backdrop"
+      <div
+        className="mobile-nav-backdrop"
           data-open={String(mobileMenu)}
           onClick={() => setMobileMenu(false)}
         />
@@ -1996,7 +1997,6 @@ function Workspace({ onLogout }: { onLogout: () => void }) {
             </button>
           </div>
         </nav>
-      </header>
 
       <main className="main">
         <div className="page-head">
